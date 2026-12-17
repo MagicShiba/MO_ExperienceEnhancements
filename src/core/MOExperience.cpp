@@ -2176,6 +2176,12 @@ static LONG CALLBACK Moe_CrashFilter(EXCEPTION_POINTERS* ep)
         CrObj(buf, sizeof(buf), "edx", (unsigned)(size_t)ep->ContextRecord->Edx);
         CrObj(buf, sizeof(buf), "esi", (unsigned)(size_t)ep->ContextRecord->Esi);
         CrObj(buf, sizeof(buf), "edi", (unsigned)(size_t)ep->ContextRecord->Edi);
+        /* 输入/Gadget 全局: 崩在 0x6539D0 地图点击链时看哪个控件指针失效。 */
+        CrObj(buf, sizeof(buf), "inp", *(const unsigned*)(size_t)ADDR_INPUT_OBJ);
+        CrObj(buf, sizeof(buf), "gc", *(const unsigned*)(size_t)ADDR_GADGET_CUR);
+        CrObj(buf, sizeof(buf), "gl", *(const unsigned*)(size_t)ADDR_GADGET_LAST);
+        CrObj(buf, sizeof(buf), "gp", *(const unsigned*)(size_t)ADDR_GADGET_CAPTURE);
+        CrObj(buf, sizeof(buf), "mapg", (unsigned)ADDR_MAP_GADGET);
 
         /* 面快照 (只读 5 个引擎全局 + 我们 4 个面的指针整数, 零解引用):
          * 判断崩溃现场的面是不是我们的 (泄漏残留/退休面/野面)。 */

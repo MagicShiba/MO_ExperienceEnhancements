@@ -74,6 +74,7 @@
 ; 暂停且无步进时跑迷你循环后跳 0x55DEDB (ret) 出本轮;
 ; 步进帧入口扣数放行一轮原循环。Logic/帧存/限速整轮不跑。
 0x55D360 = PV_MainGate, 5
+0x4F4328 = PV_InputGate, 6
 ; 自定义游戏速度 (5~120 FPS, 121 = 原版不限速), 见 src/perf/GameSpeed.cpp
 ; 帧延时唯一计算点 (6B = mov esi,[0xA8EB60]): 用自己的 tick 数替换 ESI, 跳过
 ; 原指令 (返回绝对地址 0x55D7A4); 关闭/联机时返回 0 跑原指令。绝不回写 0xA8EB60。
@@ -127,11 +128,18 @@
 0x52DC40 = Replay_StartFailed, 6
 0x52E752 = Replay_StartFailed, 5
 0x55D901 = Replay_Frame, 9
-0x64C380 = Replay_CaptureEvents, 10
+0x64C63D = Replay_CaptureEvents, 7
 0x55DE4F = Replay_WriteFrame, 5
 0x55D059 = Replay_Outcome, 5
 0x55DBCD = Replay_SkipAutosave, 6
-0x647317 = Replay_CampaignCRC, 5
+0x647274 = Replay_QueueAI, 6
+0x55D878 = Replay_Input, 6
+0x421EA0 = Replay_ClickMarker, 6
+0x55E001 = Replay_KeyboardCommand, 5
+0x6471A0 = Replay_QueueExit, 8
+0x77786B = Replay_WindowClose, 5
+0x687F3F = Replay_SkirmishAssignmentInputs, 7
+0x68AD04 = Replay_AssignHousesSkirmish, 6
 0x48CF21 = Replay_CloseSession, 5
 0x48CFA4 = Replay_NextSession, 6
 0x6BE1C0 = Replay_Shutdown, 8
@@ -147,6 +155,7 @@
 0x6A95A3 = Replay_ObserverSidebar, 6
 0x6DA3FF = Replay_ObserverPick, 6
 0x6F5390 = Replay_ObserverSelection, 6
+0x6FC00B = Replay_SelectVoice, 5
 0x6F6846 = Replay_ObserverHealthBracket, 6
 0x6F6790 = Replay_ObserverBuildingPips, 10
 0x6F6A6A = Replay_ObserverUnitPips, 10

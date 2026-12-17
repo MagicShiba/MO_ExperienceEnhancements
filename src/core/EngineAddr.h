@@ -36,6 +36,12 @@
 
 /* Game::IsActive (bool, YRpp Unsorted.h)。 */
 #define ADDR_ISACTIVE           0xA8E9A0u
+#define ADDR_INPUT_OBJ          0xA8EF54u   /* 输入/鼠标全局对象 (0x4F4320 使用) */
+#define ADDR_GADGET_CUR         0x8B3E88u   /* GadgetClass::Input 当前活动控件 */
+#define ADDR_GADGET_LAST        0x8B3E8Cu   /* 最后悬停控件 */
+#define ADDR_GADGET_CAPTURE     0x8B3E90u   /* 捕获中的控件 */
+#define ADDR_MAP_GADGET         0xB04A10u   /* 战术地图输入控件 (vtable 0x7F02BC) */
+#define ADDR_MAP_OWNER          0x887640u   /* 0x4F4320 开头 mov ecx,[ADDR_MAP_OWNER] */
 
 /* Select_Game / Main_Game 的原生录像文件、录放位和战役初始化状态。 */
 #define ADDR_REPLAY_FLAGS          0xA8D5F8u
@@ -53,16 +59,53 @@
 #define ADDR_REPLAY_WINS           0xA83D49u
 #define ADDR_REPLAY_LOSES          0xA8ECD0u
 #define ADDR_REPLAY_RESTART        0x8B41C0u
+#define ADDR_REPLAY_END_QUIT       0xA83D48u   /* 主循环主动退出标志 (ESC 放弃) */
+#define ADDR_COUNTRY_TYPES         0xA83C9Cu   /* HouseTypeClass* 数组指针 (按 Country 索引) */
+#define ADDR_COUNTRY_TYPES_COUNT   0xA83CA8u
 #define ADDR_REPLAY_CAM_POS        0x6D6170u
 #define ADDR_REPLAY_SCROLL_COAST   0x693440u
 #define ADDR_REPLAY_RIGHT_RELEASE  0x693840u
+#define ADDR_TACTICAL_ACTIVE       0xA8E378u   /* Game::TacticalActive */
 #define OFF_SCROLL_COAST_ALLOWED   0x554Cu
 #define OFF_SCROLL_RIGHT_ANCHOR    0x5550u
 #define OFF_SCROLL_RIGHT_DRAG      0x5558u
 #define OFF_TACTICAL_DESIRED_POS   0x0D74u
 #define ADDR_REPLAY_TEAM_EVENT     0xABCDFCu
 #define ADDR_REPLAY_TEAM_NUMBER    0xABCE00u
-#define ADDR_REPLAY_DO_HEAD        0x8B41FCu
+
+/* 离线遭遇战起点: SessionClass 里与开局模拟相关的字段, 供回放重建。
+ * Config = GameModeOptionsClass (YRpp GameModeOptionsClass.h, 0x12C 字节)。
+ * Nodes  = DynamicVectorClass<NodeNameType*> (YRpp SessionClass.h NodeNameType,
+ *          每项 0x85 字节): Items +0x04, Count +0x10, 由 0x477EC0 Add(pObject*) 入列。
+ * Color  = SessionClass::Color (0xA8B394, 当前玩家颜色索引)。
+ * Scenario = SessionClass::ScenarioFilename (char[0x202])。 */
+#define OFF_SCEN_HOUSEINDICES      0x1180u /* ScenarioClass::HouseIndices[16] */
+#define OFF_SCEN_HOMECELLS         0x11C0u /* ScenarioClass::HouseHomeCells[8] */
+#define OFF_SCEN_RANDOM            0x0218u /* ScenarioClass::Random */
+#define SIZE_SCEN_RANDOM           0x03F4u
+#define ADDR_RANDOM_GLOBAL         0x886B88u   /* Randomizer::Global */
+#define ADDR_SESSION_CONFIG        0xA8B250u
+#define SIZE_SESSION_CONFIG        0x12Cu
+#define OFF_CONFIG_AI_SLOTS        0x2Cu       /* GameModeOptionsClass::AISlots */
+#define ADDR_SESSION_NODES         0xA8DA74u
+#define OFF_VECTOR_ITEMS           0x04u
+#define OFF_VECTOR_COUNT           0x10u
+#define OFF_VECTOR_CAPACITY        0x08u
+#define OFF_VECTOR_INIT            0x0Cu
+#define OFF_VECTOR_ALLOC           0x0Du
+#define SIZE_NODE_NAME             0x85u
+#define OFF_NODE_COUNTRY           0x4Bu
+#define OFF_NODE_COLOR             0x53u
+#define ADDR_SESSION_COLOR         0xA8B394u
+#define ADDR_SESSION_SCENARIO      0xA8B8E0u
+#define OFF_SCEN_FILE              0x125Cu
+#define ADDR_SESSION_NODE_COUNT    0xA8B54Cu
+#define ADDR_CALLOC                0x7D3374u  /* calloc(count, size) */
+#define ADDR_FREE                  0x7C8B3Du
+#define ADDR_VECTOR_ADD            0x477EC0u  /* VectorClass::Add(pObject*) */
+#define ADDR_LOAD_SAVE_FILE_OPEN   0x473D10u
+#define ADDR_LOAD_SAVE_FILE_READ   0x473B10u
+#define ADDR_LOAD_GAME             0x67E440u
 
 /* 载入进度屏相位: 1/2/3 = 正在载入对局。 */
 #define ADDR_LOAD_PHASE         0xA9FAB0u
@@ -370,6 +413,16 @@
 #define OFF_STRIP_CAMCOUNT      0x54u
 #define ADDR_SB_REDRAW          0x00B0B518u   /* 侧栏脏标记 */
 #define ADDR_SB_NEEDBG          0x00884B8Fu   /* this+0x53A7 页签底图重画 */
+#define ADDR_SB_REDRAW2         0x00884B90u   /* SidebarClass+0x53A8 整栏重画 */
+#define ADDR_SB_NEEDRD          0x00884B8Eu   /* SidebarClass+0x53A6 需重绘 */
+#define ADDR_SB_TABS            0x00880D2Cu   /* SidebarClass::Tabs[0] (步长 0xF94) */
+#define ADDR_SB_TAB_STRIDE      0x0F94u
+#define ADDR_SB_TABGADGET       0x00B07C48u   /* 页签按钮 Gadget, 步长 0x60, X/Y/W/H 在 +0x0C/+0x10/+0x14/+0x18 */
+#define ADDR_SB_TABGADGET_STEP  0x60u
+#define ADDR_SB_ACTIVE_TAB      0x539Cu       /* SidebarClass::ActiveTab 偏移 */
+#define ADDR_SB_CAN_TAB         0x006ABAC0u   /* 页签有 cameo: *(int*)(tab+0x54)>0 */
+#define ADDR_SB_SET_TAB         0x006A7590u   /* SidebarClass::SetTab(this, int) */
+#define ADDR_SB_REPAINT         0x006A60A0u   /* SidebarClass::RepaintSidebar(this, int) */
 #define ADDR_SIDEBAR_W          0x007F5BF8u   /* 侧栏列宽 (168) */
 
 /* ==================== 画面 surface / 视口 ==================== */
@@ -613,7 +666,12 @@
  * DynamicVectorClass<ColorScheme*> @ 0xB054D0 (Items +4 / Count +0x10)。
  * Colors[256] 每项 3 字节 (RGB), MainShadeIndex 选主色 —— ESC 玩家色色块、
  * 单位颜色、信标箭头用的是同一套。 */
+#define OFF_HOUSE_BASESPAWN     0x5490u   /* HouseClass::BaseSpawnCell (CellStruct) */
+#define OFF_HOUSE_BASECENTER    0x5494u   /* HouseClass::BaseCenter (CellStruct) */
+#define OFF_HOUSE_ALLIES        0x5788u   /* HouseClass::Allies */
+#define OFF_HOUSE_STARTALLIES   0x01D8u   /* HouseClass::StartingAllies */
 #define OFF_HOUSE_COLORSCHEME   0x16054u
+#define OFF_HOUSE_STARTPOINT    0x16058u   /* HouseClass::StartingPoint */
 #define ADDR_SCHEME_ITEMS       0x00B054D4u
 #define ADDR_SCHEME_COUNT       0x00B054E0u
 #define OFF_SCHEME_COLORS       0x04u     /* unsigned char Colors[256][3] */

@@ -416,7 +416,12 @@ static wchar_t s_ReplayCaptureOnly[ESC_LABEL_CAP];
 static wchar_t s_ReplayConfirm[ESC_LABEL_CAP];
 static wchar_t s_ReplayError[ESC_LABEL_CAP];
 static wchar_t s_ReplaySaveUnavailable[ESC_LABEL_CAP];
+static wchar_t s_ReplayMapUnavailable[ESC_LABEL_CAP];
+static wchar_t s_ReplayDelete[ESC_LABEL_CAP];
+static wchar_t s_ReplayDeleteConfirm[ESC_LABEL_CAP];
+static wchar_t s_ReplayDeleteFail[ESC_LABEL_CAP];
 static wchar_t s_ReplayNames[REPLAY_LIST_CAP][REPLAY_NAME_CAP];
+static unsigned char s_ReplayState[REPLAY_LIST_CAP];
 static wchar_t s_ReplayAuto[ESC_LABEL_CAP], s_ReplayMinimum[ESC_LABEL_CAP];
 static wchar_t s_ReplayView[ESC_LABEL_CAP], s_ReplayPlayer[ESC_LABEL_CAP], s_ReplayGlobal[ESC_LABEL_CAP];
 static int s_ReplayCount, s_ReplayFirst;
@@ -1198,6 +1203,10 @@ static void Esc_LoadAllText(void)
     Esc_LoadText("ReplayConfirm", s_ReplayConfirm, ESC_LABEL_CAP);
     Esc_LoadText("ReplayError", s_ReplayError, ESC_LABEL_CAP);
     Esc_LoadText("ReplaySaveUnavailable", s_ReplaySaveUnavailable, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayMapUnavailable", s_ReplayMapUnavailable, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayDelete", s_ReplayDelete, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayDeleteConfirm", s_ReplayDeleteConfirm, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayDeleteFail", s_ReplayDeleteFail, ESC_LABEL_CAP);
     Esc_LoadText("ReplayAuto", s_ReplayAuto, ESC_LABEL_CAP);
     Esc_LoadText("ReplayMinimum", s_ReplayMinimum, ESC_LABEL_CAP);
     Esc_LoadText("ReplayView", s_ReplayView, ESC_LABEL_CAP);
@@ -4663,37 +4672,116 @@ static int Esc_ReplayVisible(const RECT* p)
     return height > 0 ? height / ESC_ROW_H : 0;
 }
 
+static int Esc_ReplayDelW(void)
+{
+    int w = Esc_TextWidth(s_ReplayDelete, ESC_BODY_PX, ESC_BODY_SLOT) + 16;
+    return w < 44 ? 44 : w;
+}
+
+static void Esc_ReplayDeleteButton(void* surf, int x, int y, int w, int enabled, int hot)
+{
+    unsigned bg = enabled ? (hot ? 96u : 52u) : 30u;
+    unsigned fg = enabled ? 238u : 105u;
+    int bodyH = Esc_TextHeight(ESC_BODY_PX, ESC_BODY_SLOT);
+    int tw = Esc_TextWidth(s_ReplayDelete, ESC_BODY_PX, ESC_BODY_SLOT);
+    if (bodyH > ESC_STEP_BTN_H) bodyH = ESC_STEP_BTN_H;
+    Esc_Fill(surf, x, y, w, ESC_STEP_BTN_H, bg, bg, bg, 255);
+    Esc_Outline(surf, x, y, w, ESC_STEP_BTN_H,
+                hot && enabled ? 208u : 0x7Bu, hot && enabled ? 160u : 0x79u,
+                hot && enabled ? 64u : 0x7Bu, enabled ? 220u : 110u, 1);
+    if (tw > w - 4) tw = w - 4;
+    Esc_Text(surf, s_ReplayDelete, x + (w - tw) / 2,
+             y + (ESC_STEP_BTN_H - bodyH) / 2, w - 4,
+             ESC_BODY_PX, ESC_BODY_SLOT, fg, fg, fg);
+}
+
+static void Esc_ReplayDisplayName(wchar_t* out, const wchar_t* name)
+{
+    lstrcpynW(out, name, REPLAY_NAME_CAP);
+    int n = lstrlenW(out);
+    if (n > 4 && !lstrcmpiW(out + n - 4, L".mor")) out[n - 4] = 0;
+}
+
 static void Esc_DrawReplays(void* surf, RECT* p, HWND hDlg)
 {
-    EscRow rows[REPLAY_LIST_CAP + 3];
-    wchar_t settings[2][2 * ESC_LABEL_CAP];
-    wsprintfW(settings[0], L"%s: %s", s_ReplayAuto, Replay_AutoRecord() ? s_GuiOn : s_GuiOff);
-    wsprintfW(settings[1], L"%s: %s", s_ReplayView, Replay_GlobalView() ? s_ReplayGlobal : s_ReplayPlayer);
+    if (!Esc_PanelFrame(surf, p, s_LeftItem[EDIT_PAGE_REPLAY])) return;
+    int bodyH = Esc_TextHeight(ESC_BODY_PX, ESC_BODY_SLOT);
+    if (bodyH > ESC_ROW_H) bodyH = ESC_ROW_H;
+    int rowL = p->left + ESC_PAD;
+    int rowW = p->right - p->left - ESC_PAD * 2;
     int visible = Esc_ReplayVisible(p);
     bool enabled = Replay_CanPlay();
     int count = s_ReplayCount - s_ReplayFirst;
+    if (count < 0) count = 0;
     if (count > visible) count = visible;
     POINT mouse = { -1, -1 };
     if (GetCursorPos(&mouse)) ScreenToClient(hDlg, &mouse);
     int y = Esc_ContentTop(p, 0);
-    const int x = p->left + ESC_PAD, width = p->right - p->left - ESC_PAD * 2;
-    rows[0] = { settings[0], EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
-    rows[1] = { s_ReplayMinimum, 0 };
-    y += 2 * ESC_ROW_H;
-    rows[2] = { settings[1], EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
+    EscFlow f;
+    EscSegs none = { NULL, 0 };
+    EscName seg[2];
+
+    lstrcpynW(seg[0], s_ReplayPlayer, 32);
+    lstrcpynW(seg[1], s_ReplayGlobal, 32);
+
+    /* 自动录制: 与设置页同一套开关行 (标签 + 开/关 + 胶囊) */
+    Esc_RowBg(surf, rowL, y, rowW);
+    if (EscIn(rowL, y, rowW, ESC_ROW_H, mouse.x, mouse.y))
+        Esc_Fill(surf, rowL, y, rowW, ESC_ROW_H, 123, 32, 123, 70);
+    Esc_RowFlow(EG_SWITCH, -1, rowL, rowW, s_ReplayAuto, none, &f);
+    Esc_DrawSwitchRow(surf, &f, rowL, rowW, y, bodyH, s_ReplayAuto, Replay_AutoRecord());
+    Esc_Fill(surf, rowL, y + ESC_ROW_H - 1, rowW, 1, 0x7B, 0x79, 0x7B, 80);
     y += ESC_ROW_H;
-    for (int i = 0; i < count; ++i, y += ESC_ROW_H)
+
+    /* 最短保存时长: 数值步进器 */
+    Esc_RowBg(surf, rowL, y, rowW);
+    if (EscIn(rowL, y, rowW, ESC_ROW_H, mouse.x, mouse.y))
+        Esc_Fill(surf, rowL, y, rowW, ESC_ROW_H, 123, 32, 123, 70);
+    Esc_RowFlow(EG_VALUE, -1, rowL, rowW, s_ReplayMinimum, none, &f);
+    Esc_DrawValueRow(surf, &f, rowL, rowW, y, bodyH, s_ReplayMinimum,
+                     Replay_MinSeconds(), 0, 3600, 0, NULL);
+    Esc_Fill(surf, rowL, y + ESC_ROW_H - 1, rowW, 1, 0x7B, 0x79, 0x7B, 80);
+    y += ESC_ROW_H;
+
+    /* 播放视角: 玩家 / 观战 两段 */
+    Esc_RowBg(surf, rowL, y, rowW);
+    if (EscIn(rowL, y, rowW, ESC_ROW_H, mouse.x, mouse.y))
+        Esc_Fill(surf, rowL, y, rowW, ESC_ROW_H, 123, 32, 123, 70);
+    EscSegs viewSegs = { seg, 2 };
+    Esc_RowFlow(EG_CHOICE, -1, rowL, rowW, s_ReplayView, viewSegs, &f);
+    Esc_DrawSegRow(surf, &f, rowL, rowW, y, bodyH, s_ReplayView, seg,
+                   Replay_GlobalView() ? 2u : 1u);
+    Esc_Fill(surf, rowL, y + ESC_ROW_H - 1, rowW, 1, 0x7B, 0x79, 0x7B, 80);
+    y += ESC_ROW_H;
+
+    int delW = Esc_ReplayDelW();
+    int nameW = rowW - ESC_TEXT_INSET - ESC_CTL_RIGHT - delW - ESC_LBL_GAP;
+    if (nameW < 0) nameW = 0;
+    for (int i = 0; i < count; ++i)
     {
-        rows[3 + i] = { s_ReplayNames[s_ReplayFirst + i], enabled && EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
+        int rowY = y + i * ESC_ROW_H;
+        int index = s_ReplayFirst + i;
+        unsigned char state = s_ReplayState[index];
+        bool playable = state == REPLAY_STATE_OK;
+        bool rowHot = enabled && playable &&
+                      EscIn(rowL, rowY, rowW, ESC_ROW_H, mouse.x, mouse.y);
+        Esc_RowBg(surf, rowL, rowY, rowW);
+        if (rowHot) Esc_Fill(surf, rowL, rowY, rowW, ESC_ROW_H, 123, 32, 123, 70);
+        wchar_t name[REPLAY_NAME_CAP];
+        Esc_ReplayDisplayName(name, s_ReplayNames[index]);
+        unsigned color = playable ? 230u : 118u;
+        Esc_Text(surf, name, rowL + ESC_TEXT_INSET, rowY + (ESC_ROW_H - bodyH) / 2,
+                 nameW, ESC_BODY_PX, ESC_BODY_SLOT, color, color, color);
+        int bx = rowL + rowW - ESC_CTL_RIGHT - delW;
+        int by = rowY + (ESC_ROW_H - ESC_STEP_BTN_H) / 2;
+        int btnHot = enabled && EscIn(bx, by, delW, ESC_STEP_BTN_H, mouse.x, mouse.y);
+        Esc_ReplayDeleteButton(surf, bx, by, delW, enabled, btnHot);
+        Esc_Fill(surf, rowL, rowY + ESC_ROW_H - 1, rowW, 1, 0x7B, 0x79, 0x7B, 80);
     }
-    Esc_Panel(surf, p, s_LeftItem[EDIT_PAGE_REPLAY], rows, count + 3);
-    int bodyH = Esc_TextHeight(ESC_BODY_PX, ESC_BODY_SLOT);
-    if (bodyH > ESC_ROW_H) bodyH = ESC_ROW_H;
-    Esc_DrawStepper(surf, x + width - ESC_TEXT_INSET - ESC_STEP_W,
-                    Esc_ContentTop(p, 0) + ESC_ROW_H, bodyH, Replay_MinSeconds(), 0, 3600, 0, NULL);
     if (!enabled || !s_ReplayCount)
-        Esc_Text(surf, enabled ? s_ReplayEmpty : s_ReplayDisabled, p->left + ESC_PAD + ESC_TEXT_INSET,
-                 Esc_FootY(p), p->right - p->left - (ESC_PAD + ESC_TEXT_INSET) * 2,
+        Esc_Text(surf, enabled ? s_ReplayEmpty : s_ReplayDisabled,
+                 p->left + ESC_PAD + ESC_TEXT_INSET, Esc_FootY(p),
+                 p->right - p->left - (ESC_PAD + ESC_TEXT_INSET) * 2,
                  ESC_BODY_PX, ESC_BODY_SLOT, 190, 190, 190);
 }
 
@@ -5812,7 +5900,7 @@ static void Esc_Select(HWND hDlg, int index)
     s_Sel = index;
     if (index == EDIT_PAGE_REPLAY)
     {
-        s_ReplayCount = Replay_List(s_ReplayNames);
+        s_ReplayCount = Replay_List(s_ReplayNames, s_ReplayState);
         s_ReplayFirst = 0;
     }
     Esc_Redraw(hDlg);
@@ -5975,21 +6063,22 @@ static LRESULT CALLBACK Esc_DlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (Esc_HitLeft(&a, mx, my, &index)) { Esc_Select(h, index); return 0; }
         if (s_Sel == EDIT_PAGE_REPLAY)
         {
+            int rowL = b.left + ESC_PAD;
+            int rowW = b.right - b.left - ESC_PAD * 2;
             int top = Esc_ContentTop(&b, 0);
-            int width = b.right - b.left - ESC_PAD * 2;
-            if (msg == WM_LBUTTONDOWN && EscIn(b.left + ESC_PAD, top, width, 3 * ESC_ROW_H, mx, my))
+            if (msg == WM_LBUTTONDOWN && EscIn(rowL, top, rowW, 3 * ESC_ROW_H, mx, my))
             {
                 switch ((my - top) / ESC_ROW_H)
                 {
                 case 0:
                     Replay_SetAutoRecord(!Replay_AutoRecord());
                     Esc_QueueValue("Replay", "AutoRecord", Replay_AutoRecord());
-                    s_ReplayCount = Replay_List(s_ReplayNames);
+                    s_ReplayCount = Replay_List(s_ReplayNames, s_ReplayState);
                     s_ReplayFirst = 0;
                     break;
                 case 1:
                 {
-                    int x = b.left + ESC_PAD + width - ESC_TEXT_INSET - ESC_STEP_W;
+                    int x = Esc_RowCtlX(rowL + rowW);
                     int y = top + ESC_ROW_H + (ESC_ROW_H - ESC_STEP_BTN_H) / 2;
                     int step = EscIn(x, y, ESC_STEP_BTN_W, ESC_STEP_BTN_H, mx, my) ? -5 :
                                EscIn(x + ESC_STEP_W - ESC_STEP_BTN_W, y, ESC_STEP_BTN_W, ESC_STEP_BTN_H, mx, my) ? 5 : 0;
@@ -6005,29 +6094,70 @@ static LRESULT CALLBACK Esc_DlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     Esc_QueueValue("Replay", "GlobalView", Replay_GlobalView());
                     break;
                 }
-                InvalidateRect(h, NULL, FALSE);
+                Esc_Redraw(h);
                 return 0;
             }
             top += 3 * ESC_ROW_H;
-            if (msg == WM_LBUTTONDOWN && Replay_CanPlay() &&
-                EscIn(b.left + ESC_PAD, top, b.right - b.left - ESC_PAD * 2,
-                      Esc_ReplayVisible(&b) * ESC_ROW_H, mx, my))
+            if (msg == WM_LBUTTONDOWN &&
+                EscIn(rowL, top, rowW, Esc_ReplayVisible(&b) * ESC_ROW_H, mx, my))
             {
-                index = s_ReplayFirst + (my - top) / ESC_ROW_H;
-                if (index < s_ReplayCount && Replay_IsCaptureOnly(s_ReplayNames[index]))
-                    MessageBoxW(h, s_ReplayCaptureOnly, s_LeftItem[EDIT_PAGE_REPLAY], MB_OK | MB_ICONINFORMATION);
-                else if (index < s_ReplayCount && MessageBoxW(h, s_ReplayConfirm, s_LeftItem[EDIT_PAGE_REPLAY],
-                      MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+                int row = (my - top) / ESC_ROW_H;
+                index = s_ReplayFirst + row;
+                if (index < s_ReplayCount)
                 {
-                    if (Replay_Request(s_ReplayNames[index]))
+                    int delW = Esc_ReplayDelW();
+                    int bx = rowL + rowW - ESC_CTL_RIGHT - delW;
+                    int by = top + row * ESC_ROW_H + (ESC_ROW_H - ESC_STEP_BTN_H) / 2;
+                    bool enabled = Replay_CanPlay();
+                    if (EscIn(bx, by, delW, ESC_STEP_BTN_H, mx, my))
                     {
-                        PV_Resume();
-                        HWND back = GetDlgItem(h, ESC_ID_BACK);
-                        PostMessage(h, WM_COMMAND, back ? MAKEWPARAM(ESC_ID_BACK, BN_CLICKED) : IDCANCEL,
-                                    (LPARAM)back);
+                        if (enabled && MessageBoxW(h, s_ReplayDeleteConfirm,
+                                                   s_LeftItem[EDIT_PAGE_REPLAY],
+                                                   MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+                        {
+                            if (Replay_Delete(s_ReplayNames[index]))
+                            {
+                                s_ReplayCount = Replay_List(s_ReplayNames, s_ReplayState);
+                                if (s_ReplayFirst >= s_ReplayCount)
+                                    s_ReplayFirst = s_ReplayCount > 0 ? s_ReplayCount - 1 : 0;
+                                Esc_Redraw(h);
+                            }
+                            else MessageBoxW(h, s_ReplayDeleteFail, s_LeftItem[EDIT_PAGE_REPLAY],
+                                             MB_OK | MB_ICONWARNING);
+                        }
+                        return 0;
                     }
-                    else MessageBoxW(h, Replay_SaveUnavailable() ? s_ReplaySaveUnavailable : s_ReplayError,
-                                     s_LeftItem[EDIT_PAGE_REPLAY], MB_OK | MB_ICONWARNING);
+                    if (enabled)
+                    {
+                        unsigned char state = s_ReplayState[index];
+                        if (state == REPLAY_STATE_ARCHIVED)
+                            MessageBoxW(h, s_ReplayCaptureOnly, s_LeftItem[EDIT_PAGE_REPLAY],
+                                        MB_OK | MB_ICONINFORMATION);
+                        else if (state == REPLAY_STATE_SAVE_UNAVAILABLE)
+                            MessageBoxW(h, s_ReplaySaveUnavailable, s_LeftItem[EDIT_PAGE_REPLAY],
+                                        MB_OK | MB_ICONWARNING);
+                        else if (state == REPLAY_STATE_MAP_UNAVAILABLE)
+                            MessageBoxW(h, s_ReplayMapUnavailable, s_LeftItem[EDIT_PAGE_REPLAY],
+                                        MB_OK | MB_ICONWARNING);
+                        else if (state != REPLAY_STATE_OK)
+                            MessageBoxW(h, s_ReplayError, s_LeftItem[EDIT_PAGE_REPLAY],
+                                        MB_OK | MB_ICONWARNING);
+                        else if (MessageBoxW(h, s_ReplayConfirm, s_LeftItem[EDIT_PAGE_REPLAY],
+                                             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+                        {
+                            if (Replay_Request(s_ReplayNames[index]))
+                            {
+                                PV_Resume();
+                                HWND back = GetDlgItem(h, ESC_ID_BACK);
+                                PostMessage(h, WM_COMMAND,
+                                            back ? MAKEWPARAM(ESC_ID_BACK, BN_CLICKED) : IDCANCEL,
+                                            (LPARAM)back);
+                            }
+                            else MessageBoxW(h, Replay_MapUnavailable() ? s_ReplayMapUnavailable :
+                                                Replay_SaveUnavailable() ? s_ReplaySaveUnavailable : s_ReplayError,
+                                             s_LeftItem[EDIT_PAGE_REPLAY], MB_OK | MB_ICONWARNING);
+                        }
+                    }
                 }
             }
             return 0;
@@ -6197,7 +6327,7 @@ static void Esc_OnShow(HWND hDlg)
         s_Host = hDlg;
         if (s_Sel == EDIT_PAGE_REPLAY)
         {
-            s_ReplayCount = Replay_List(s_ReplayNames);
+            s_ReplayCount = Replay_List(s_ReplayNames, s_ReplayState);
             s_ReplayFirst = 0;
         }
     }

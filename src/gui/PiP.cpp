@@ -14,6 +14,7 @@
 #include "OrderUtil.h"      /* OU_ObjId / OU_PtrAliveRaw: 跟随目标跨帧验活 */
 #include "SelPoolCap.h"     /* 候选池被整表搬过家, 读写一律经 SelPool_Base() */
 #include "PiP.h"
+#include "Replay.h"
 #include "Resample565.h"
 
 #define PIP_SECTION "PiP"
@@ -1200,6 +1201,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl PiP_LeftDownGate(void* regs)
 {
     int mx = 0, my = 0, mode;
     (void)regs;
+    if (Replay_PlaybackActive()) return PIP_LEFTDOWN_RET;
     if (!GtMouseGameXY(&mx, &my)) return 0;
     mode = PiP_ClickCoordsMode(mx, my);
     return mode ? PIP_LEFTDOWN_RET : 0u;
@@ -1218,7 +1220,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl PiP_LeftUpGate(void* regs)
     /* 只要"窗内左键拖框"还挂着, 这次左键收尾就是框选松手: 整段跳过。
      * 抖动不足阈值的普通单击已由 PiP_ClickCoordsMode 提前清掉 g_SelDrag
      * (它在同一条收尾路径上, 必先于本门), 不会误吞真单击。 */
-    if (!g_SelDrag) return 0;
+    if (!g_SelDrag && !Replay_PlaybackActive()) return 0;
     return (unsigned)(size_t)PiP_Ret14;
 }
 

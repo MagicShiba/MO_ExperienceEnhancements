@@ -3707,12 +3707,12 @@ extern "C" __declspec(dllexport) unsigned __cdecl UP_ClickGate(void* regs)
     (void)regs;
     UP_EnsureInit();
     if (!s_Enable || !s_Vis) return 0;
-    if (Replay_ObserverViewActive()) return 0;
     /* 自己做的屏→格换算一律放行 (门只看真实鼠标位置, 会误截换算)。 */
     if (OU_ConvQuiet()) return 0;
     if (!GtMouseGameXY(&mx, &my)) return 0;
     if (!Up_HitPanel(mx, my))
     {
+        if (Replay_PlaybackActive()) return 0;
         /* Z 按住的载员规划: 吞掉这次地图点击 —— 选中表里是载具, 不拦的话引擎
          * 会顺手给载具也加一个路径点。 */
         if (SU_PlanClick(mx, my)) return (unsigned)ADDR_CLICKGATE_SKIP;
@@ -3760,7 +3760,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl UP_KeyGate(void* regs)
     void* p;
     unsigned v;
 
-    if (!s_KeyMove || s_KeyMoveSel <= 0) return 0;
+    if (Replay_PlaybackActive() || !s_KeyMove || s_KeyMoveSel <= 0) return 0;
     if (!*(volatile unsigned char*)(size_t)ADDR_SCEN_STARTED) return 0;
     if (*(volatile int*)(size_t)ADDR_SPECIAL_DIALOG) return 0;
     if (Up_ChatTyping()) return 0;

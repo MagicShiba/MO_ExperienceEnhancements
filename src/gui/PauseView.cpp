@@ -534,3 +534,52 @@ int PV_DrawToComposite(void)
     GtUnlock(surf);
     return 1;
 }
+
+/* ---------------- 输入对象门 (0x4F4328) ----------------
+ * 引擎每帧经 0x4F4320 读输入: 取全局输入对象 [0xA8EF54], 调其虚函数
+ * vtable+0x5c / +0x28。该对象会在 Release_Mouse/放置或计划提交收尾时被
+ * 清掉/替换; 若全局残留悬垂指针(对象首字段 vtable 已被清零), 继续调用会
+ * 跳到垃圾地址 (实测 EIP 0x6750FFF)。入口校验对象首字段仍像 gamemd
+ * vtable, 否则清为 NULL 让原函数走自身的无鼠标分支(0x4F4394)。 */
+static int s_InputClearedLogged = 0;
+
+static int PV_MemReadable(DWORD addr, DWORD need)
+{
+    MEMORY_BASIC_INFORMATION m;
+    if (!addr) return 0;
+    if (VirtualQuery((const void*)addr, &m, sizeof(m)) != sizeof(m)) return 0;
+    if (m.State != MEM_COMMIT) return 0;
+    if (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    return (DWORD)((BYTE*)m.BaseAddress + m.RegionSize) >= addr + need;
+}
+
+static int PV_PtrSane(DWORD p)
+{
+    DWORD vt;
+    if (!p) return 1;
+    if (!PV_MemReadable(p, 4)) return 0;
+    vt = *(DWORD*)p;
+    if (vt < 0x7E0000u || vt >= 0x820000u) return 0;   /* 引擎 .rdata 虚表区 */
+    return PV_MemReadable(vt, 0x20u);
+}
+
+extern "C" __declspec(dllexport) DWORD __cdecl PV_InputGate(void* regs)
+{
+    static const DWORD addrs[4] = { ADDR_INPUT_OBJ, ADDR_GADGET_CUR, ADDR_GADGET_LAST, ADDR_GADGET_CAPTURE };
+    int idx;
+    for (idx = 0; idx < 4; ++idx)
+    {
+        DWORD p = *(DWORD volatile*)addrs[idx];
+        if (PV_PtrSane(p)) continue;
+        *(DWORD volatile*)addrs[idx] = 0;
+        if (!s_InputClearedLogged)
+        {
+            char b[96];
+            wsprintfA(b, "input: stale gadget cleared slot=%d ptr=%08X", idx, p);
+            s_InputClearedLogged = 1;
+            LogLine(b);
+        }
+    }
+    if (regs) *(DWORD*)((char*)regs + REG_OFF_ECX) = *(DWORD*)ADDR_MAP_OWNER;
+    return 0x4F432Eu;
+}

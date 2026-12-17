@@ -40,6 +40,7 @@ typedef void (__attribute__((cdecl)) *Fn_SndCb)(void);
 /* DoList (执行队列, 16384): OutList 每帧搬运的目的地。单机溢出直注用,
  * 联机不动 (MP 分组只读于中转, SP 执行不读分组, 见 notes/路径点上限.md)。 */
 #define ADDR_DO_COUNT 0x8B41F8u
+#define ADDR_DO_HEAD  0x8B41FCu
 #define ADDR_DO_NEXT  0x8B4200u
 #define ADDR_DO_BUF   0x8B4204u
 #define ADDR_DO_PAR   0xA70204u
