@@ -127,6 +127,11 @@ static void PV_Toggle(const char* why)
     LogLine(buf);
 }
 
+void PV_Resume(void)
+{
+    if (s_Paused) PV_Toggle("replay");
+}
+
 static void PV_StepOnce(void)
 {
     if (!PV_CanRun()) return;

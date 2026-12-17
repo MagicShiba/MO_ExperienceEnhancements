@@ -519,7 +519,8 @@ void PlaceScatter_Poll(void)
     void* cur;
     int houseIdx;
     PS_EnsureInit();
-    if (!g_PsMode) return;
+    if (!g_PsMode || !*(BYTE*)ADDR_ISACTIVE || !*(BYTE*)ADDR_SCEN_STARTED ||
+        (*(DWORD*)ADDR_REPLAY_FLAGS & 2u)) return;
     /* PowerDrawBoth 每循环调多次, 按帧号门控每帧只跑一次。 */
     fr = *(int*)ADDR_FRAME;
     if (fr == s_PsLastFrame) return;

@@ -13,6 +13,7 @@
 
 #include <windows.h>
 #include "LightingPreset.h"
+#include "Replay.h"
 #include "EngineAddr.h"
 #include "GdiText.h"
 #include "LightConvFix.h"
@@ -316,7 +317,7 @@ extern "C" __declspec(dllexport) DWORD __cdecl Lighting_ScenStartHook(void* regs
  * 不经过新开局的 0x683E75, 漏了这条读档就完全没触发。 */
 extern "C" __declspec(dllexport) DWORD __cdecl Lighting_LoadReadyHook(void* regs)
 {
-    (void)regs;
+    Replay_OnLoad(*(const char**)((char*)regs + REG_OFF_ESI));
     FM_NotifySceneReady();
     s_Tinted = 0;
     if (!LightFix_Enabled()) return 0;

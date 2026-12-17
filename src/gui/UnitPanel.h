@@ -35,3 +35,6 @@ int UP_Draw(void);
 
 /* 滚轮落在面板上则翻页 (dir: 1=下, -1=上)。返回 1 = 已吃掉。 */
 int UP_WheelIn(int mx, int my, int dir);
+
+/* 回放观战面板只处理折叠、详情和翻页。 */
+bool UP_ObserverClick(int x, int y, bool left, bool right);

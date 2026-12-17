@@ -22,6 +22,7 @@
 #include "LineEdit.h"
 #include "OrderUtil.h"
 #include "EscMenu.h"
+#include "Replay.h"
 #include "SaveShot.h"
 #include "PlayerColor.h"
 #include "SidebarSkin.h"
@@ -94,7 +95,7 @@
 #define ESC_WARN_GAP         8
 #define ESC_TEXT_SS          2
 #define ESC_LABEL_CAP        96
-#define ESC_LEFT_ROWS        5     /* 页数 = 左栏页名行数 (功能 / 文本 / 显示 / 快捷键 / 游戏控制) */
+#define ESC_LEFT_ROWS        6
 #define ESC_SKIN_N           5
 #define ESC_STYLE_PER        4      /* 云影风格每行段数 (8 个预设 = 两行) */
 #define ESC_SCATTER_N        3
@@ -409,6 +410,16 @@ static int s_CtrlScroll = 0;
 static int s_KeyMissing = 0;
 static wchar_t s_KeyTitle[ESC_LABEL_CAP];
 static wchar_t s_CtrlTitle[ESC_LABEL_CAP];
+static wchar_t s_ReplayEmpty[ESC_LABEL_CAP];
+static wchar_t s_ReplayDisabled[ESC_LABEL_CAP];
+static wchar_t s_ReplayCaptureOnly[ESC_LABEL_CAP];
+static wchar_t s_ReplayConfirm[ESC_LABEL_CAP];
+static wchar_t s_ReplayError[ESC_LABEL_CAP];
+static wchar_t s_ReplaySaveUnavailable[ESC_LABEL_CAP];
+static wchar_t s_ReplayNames[REPLAY_LIST_CAP][REPLAY_NAME_CAP];
+static wchar_t s_ReplayAuto[ESC_LABEL_CAP], s_ReplayMinimum[ESC_LABEL_CAP];
+static wchar_t s_ReplayView[ESC_LABEL_CAP], s_ReplayPlayer[ESC_LABEL_CAP], s_ReplayGlobal[ESC_LABEL_CAP];
+static int s_ReplayCount, s_ReplayFirst;
 /* 热键捕获态的一行提示 ("按任意键…"), 与语言文件里的 GuiHkPress 同义。 */
 static EscName s_KeyPress;
 
@@ -417,7 +428,8 @@ enum {
     EDIT_PAGE_TEXT = 1,
     EDIT_PAGE_DISP = 2,     /* 显示设置; 编号 = 左栏页名行下标 */
     EDIT_PAGE_KEYS = 3,     /* 快捷键 */
-    EDIT_PAGE_CTRL = 4      /* 游戏控制 (游戏速度 / 存档 / 结算 / 范围圈 / 杂项) */
+    EDIT_PAGE_CTRL = 4,     /* 游戏控制 (游戏速度 / 存档 / 结算 / 范围圈 / 杂项) */
+    EDIT_PAGE_REPLAY = 5
 };
 
 #define ESC_EDIT_CAP 8
@@ -1180,6 +1192,17 @@ static void Esc_LoadAllText(void)
     }
     if (!Esc_LoadText("Cancel", s_Cancel, 32))
         lstrcpynW(s_Cancel, Lang_IsChinese() ? L"取消" : L"Cancel", 32);
+    Esc_LoadText("ReplayEmpty", s_ReplayEmpty, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayDisabled", s_ReplayDisabled, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayCaptureOnly", s_ReplayCaptureOnly, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayConfirm", s_ReplayConfirm, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayError", s_ReplayError, ESC_LABEL_CAP);
+    Esc_LoadText("ReplaySaveUnavailable", s_ReplaySaveUnavailable, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayAuto", s_ReplayAuto, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayMinimum", s_ReplayMinimum, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayView", s_ReplayView, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayPlayer", s_ReplayPlayer, ESC_LABEL_CAP);
+    Esc_LoadText("ReplayGlobal", s_ReplayGlobal, ESC_LABEL_CAP);
 
     s_GuiMissing = s_TextMissing = s_KeyMissing = 0;
     Esc_GuiText("GuiTitle", s_GuiTitle, ESC_LABEL_CAP);
@@ -4634,6 +4657,46 @@ static void Esc_RowsPanel(void* surf, RECT* p, const EscPage* pg, HWND hDlg)
     }
 }
 
+static int Esc_ReplayVisible(const RECT* p)
+{
+    int height = Esc_FootY(p) - ESC_SEP_GAP - Esc_ContentTop(p, 0) - 3 * ESC_ROW_H;
+    return height > 0 ? height / ESC_ROW_H : 0;
+}
+
+static void Esc_DrawReplays(void* surf, RECT* p, HWND hDlg)
+{
+    EscRow rows[REPLAY_LIST_CAP + 3];
+    wchar_t settings[2][2 * ESC_LABEL_CAP];
+    wsprintfW(settings[0], L"%s: %s", s_ReplayAuto, Replay_AutoRecord() ? s_GuiOn : s_GuiOff);
+    wsprintfW(settings[1], L"%s: %s", s_ReplayView, Replay_GlobalView() ? s_ReplayGlobal : s_ReplayPlayer);
+    int visible = Esc_ReplayVisible(p);
+    bool enabled = Replay_CanPlay();
+    int count = s_ReplayCount - s_ReplayFirst;
+    if (count > visible) count = visible;
+    POINT mouse = { -1, -1 };
+    if (GetCursorPos(&mouse)) ScreenToClient(hDlg, &mouse);
+    int y = Esc_ContentTop(p, 0);
+    const int x = p->left + ESC_PAD, width = p->right - p->left - ESC_PAD * 2;
+    rows[0] = { settings[0], EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
+    rows[1] = { s_ReplayMinimum, 0 };
+    y += 2 * ESC_ROW_H;
+    rows[2] = { settings[1], EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
+    y += ESC_ROW_H;
+    for (int i = 0; i < count; ++i, y += ESC_ROW_H)
+    {
+        rows[3 + i] = { s_ReplayNames[s_ReplayFirst + i], enabled && EscIn(x, y, width, ESC_ROW_H, mouse.x, mouse.y) };
+    }
+    Esc_Panel(surf, p, s_LeftItem[EDIT_PAGE_REPLAY], rows, count + 3);
+    int bodyH = Esc_TextHeight(ESC_BODY_PX, ESC_BODY_SLOT);
+    if (bodyH > ESC_ROW_H) bodyH = ESC_ROW_H;
+    Esc_DrawStepper(surf, x + width - ESC_TEXT_INSET - ESC_STEP_W,
+                    Esc_ContentTop(p, 0) + ESC_ROW_H, bodyH, Replay_MinSeconds(), 0, 3600, 0, NULL);
+    if (!enabled || !s_ReplayCount)
+        Esc_Text(surf, enabled ? s_ReplayEmpty : s_ReplayDisabled, p->left + ESC_PAD + ESC_TEXT_INSET,
+                 Esc_FootY(p), p->right - p->left - (ESC_PAD + ESC_TEXT_INSET) * 2,
+                 ESC_BODY_PX, ESC_BODY_SLOT, 190, 190, 190);
+}
+
 static void Esc_DrawPanels(void* surf, HWND hDlg)
 {
     EscRow leftRows[ESC_LEFT_ROWS];
@@ -4652,7 +4715,8 @@ static void Esc_DrawPanels(void* surf, HWND hDlg)
     Esc_DrawLangBottom(surf, &a);
     /* 菜单暂停主循环, 这两页仍须同步原版速度控件的改动。 */
     if (s_Sel == EDIT_PAGE_GUI || s_Sel == EDIT_PAGE_CTRL) GameSpeed_Poll();
-    Esc_RowsPanel(surf, &b, Esc_PageAt(s_Sel), hDlg);
+    if (s_Sel == EDIT_PAGE_REPLAY) Esc_DrawReplays(surf, &b, hDlg);
+    else Esc_RowsPanel(surf, &b, Esc_PageAt(s_Sel), hDlg);
     Esc_DrawCancel(surf, &b);
 }
 
@@ -5744,8 +5808,13 @@ static void Esc_Select(HWND hDlg, int index)
     if (index == s_Sel) return;
     Esc_EditCommit(hDlg);
     /* 离开哪页就把哪页的滚动位置复位 (每页各一个)。 */
-    *Esc_PageAt(s_Sel)->scroll = 0;
+    if (s_Sel != EDIT_PAGE_REPLAY) *Esc_PageAt(s_Sel)->scroll = 0;
     s_Sel = index;
+    if (index == EDIT_PAGE_REPLAY)
+    {
+        s_ReplayCount = Replay_List(s_ReplayNames);
+        s_ReplayFirst = 0;
+    }
     Esc_Redraw(hDlg);
 }
 
@@ -5792,6 +5861,15 @@ static int Esc_PageWheel(HWND h, WPARAM wp, LPARAM lp)
 
     delta = (int)(short)HIWORD(wp);
     if (delta == 0) return 0;
+    if (s_Sel == EDIT_PAGE_REPLAY)
+    {
+        int limit = s_ReplayCount - Esc_ReplayVisible(&b);
+        int first = s_ReplayFirst - (delta > 0 ? 3 : -3);
+        if (first > limit) first = limit;
+        s_ReplayFirst = first > 0 ? first : 0;
+        Esc_Redraw(h);
+        return 1;
+    }
     /* 光标在数值控件上: 滚轮微调数值, 不滚页 */
     if (Esc_WheelValue(h, &b, pt.x, pt.y, delta)) return 1;
     pg = Esc_PageAt(s_Sel);
@@ -5895,6 +5973,65 @@ static LRESULT CALLBACK Esc_DlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         index = Esc_LangHit(&a, mx, my);
         if (index >= 0) { Esc_ApplyLang(h, index); return 0; }
         if (Esc_HitLeft(&a, mx, my, &index)) { Esc_Select(h, index); return 0; }
+        if (s_Sel == EDIT_PAGE_REPLAY)
+        {
+            int top = Esc_ContentTop(&b, 0);
+            int width = b.right - b.left - ESC_PAD * 2;
+            if (msg == WM_LBUTTONDOWN && EscIn(b.left + ESC_PAD, top, width, 3 * ESC_ROW_H, mx, my))
+            {
+                switch ((my - top) / ESC_ROW_H)
+                {
+                case 0:
+                    Replay_SetAutoRecord(!Replay_AutoRecord());
+                    Esc_QueueValue("Replay", "AutoRecord", Replay_AutoRecord());
+                    s_ReplayCount = Replay_List(s_ReplayNames);
+                    s_ReplayFirst = 0;
+                    break;
+                case 1:
+                {
+                    int x = b.left + ESC_PAD + width - ESC_TEXT_INSET - ESC_STEP_W;
+                    int y = top + ESC_ROW_H + (ESC_ROW_H - ESC_STEP_BTN_H) / 2;
+                    int step = EscIn(x, y, ESC_STEP_BTN_W, ESC_STEP_BTN_H, mx, my) ? -5 :
+                               EscIn(x + ESC_STEP_W - ESC_STEP_BTN_W, y, ESC_STEP_BTN_W, ESC_STEP_BTN_H, mx, my) ? 5 : 0;
+                    if (step)
+                    {
+                        Replay_SetMinSeconds(Replay_MinSeconds() + step);
+                        Esc_QueueValue("Replay", "MinSeconds", Replay_MinSeconds());
+                    }
+                    break;
+                }
+                case 2:
+                    Replay_SetGlobalView(!Replay_GlobalView());
+                    Esc_QueueValue("Replay", "GlobalView", Replay_GlobalView());
+                    break;
+                }
+                InvalidateRect(h, NULL, FALSE);
+                return 0;
+            }
+            top += 3 * ESC_ROW_H;
+            if (msg == WM_LBUTTONDOWN && Replay_CanPlay() &&
+                EscIn(b.left + ESC_PAD, top, b.right - b.left - ESC_PAD * 2,
+                      Esc_ReplayVisible(&b) * ESC_ROW_H, mx, my))
+            {
+                index = s_ReplayFirst + (my - top) / ESC_ROW_H;
+                if (index < s_ReplayCount && Replay_IsCaptureOnly(s_ReplayNames[index]))
+                    MessageBoxW(h, s_ReplayCaptureOnly, s_LeftItem[EDIT_PAGE_REPLAY], MB_OK | MB_ICONINFORMATION);
+                else if (index < s_ReplayCount && MessageBoxW(h, s_ReplayConfirm, s_LeftItem[EDIT_PAGE_REPLAY],
+                      MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+                {
+                    if (Replay_Request(s_ReplayNames[index]))
+                    {
+                        PV_Resume();
+                        HWND back = GetDlgItem(h, ESC_ID_BACK);
+                        PostMessage(h, WM_COMMAND, back ? MAKEWPARAM(ESC_ID_BACK, BN_CLICKED) : IDCANCEL,
+                                    (LPARAM)back);
+                    }
+                    else MessageBoxW(h, Replay_SaveUnavailable() ? s_ReplaySaveUnavailable : s_ReplayError,
+                                     s_LeftItem[EDIT_PAGE_REPLAY], MB_OK | MB_ICONWARNING);
+                }
+            }
+            return 0;
+        }
         if (Esc_HitPage(&b, Esc_PageAt(s_Sel), mx, my, &index, &rowY))
         {
             /* 联机只读项: 吞掉这次点击 (不往下走, 也不能漏给引擎的隐藏控件)。 */
@@ -6058,6 +6195,11 @@ static void Esc_OnShow(HWND hDlg)
         Esc_FlushPending();
         Esc_SaveSettings();
         s_Host = hDlg;
+        if (s_Sel == EDIT_PAGE_REPLAY)
+        {
+            s_ReplayCount = Replay_List(s_ReplayNames);
+            s_ReplayFirst = 0;
+        }
     }
 }
 

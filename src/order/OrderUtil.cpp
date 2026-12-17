@@ -152,7 +152,7 @@ int OU_DirectToDoList(const char* ev)
     unsigned next;
     char* slot;
     void* hp;
-    if (OU_IsMP()) return 0;
+    if (OU_IsMP() || (*(unsigned*)ADDR_REPLAY_FLAGS & 2u)) return 0;
     if (count >= DO_CAP) return 0;
     next = *(unsigned*)ADDR_DO_NEXT & DO_MASK;
     OU_CopyEvt((char*)(ADDR_DO_BUF + next * EVT_SIZE), ev);

@@ -37,6 +37,33 @@
 /* Game::IsActive (bool, YRpp Unsorted.h)。 */
 #define ADDR_ISACTIVE           0xA8E9A0u
 
+/* Select_Game / Main_Game 的原生录像文件、录放位和战役初始化状态。 */
+#define ADDR_REPLAY_FLAGS          0xA8D5F8u
+#define ADDR_REPLAY_FILE           0xA8D58Cu
+#define ADDR_REPLAY_BUILD_LEVEL    0x822CF4u
+#define ADDR_REPLAY_SEED           0xA8ED94u
+#define ADDR_REPLAY_CUSTOM_SEED    0xA8EC90u
+#define ADDR_REPLAY_OPTIONS        0xA8EB60u
+#define ADDR_REPLAY_SPECIAL        0xA8E960u
+#define ADDR_REPLAY_CAMPAIGN_COUNT 0xA83D08u
+#define ADDR_REPLAY_SET_NAME       0x473FC0u
+#define ADDR_REPLAY_CLOSE          0x473CE0u
+#define ADDR_REPLAY_QUEUE_EXIT     0x6471A0u
+#define ADDR_REPLAY_SELECT_GAME    0x52D9A0u
+#define ADDR_REPLAY_WINS           0xA83D49u
+#define ADDR_REPLAY_LOSES          0xA8ECD0u
+#define ADDR_REPLAY_RESTART        0x8B41C0u
+#define ADDR_REPLAY_CAM_POS        0x6D6170u
+#define ADDR_REPLAY_SCROLL_COAST   0x693440u
+#define ADDR_REPLAY_RIGHT_RELEASE  0x693840u
+#define OFF_SCROLL_COAST_ALLOWED   0x554Cu
+#define OFF_SCROLL_RIGHT_ANCHOR    0x5550u
+#define OFF_SCROLL_RIGHT_DRAG      0x5558u
+#define OFF_TACTICAL_DESIRED_POS   0x0D74u
+#define ADDR_REPLAY_TEAM_EVENT     0xABCDFCu
+#define ADDR_REPLAY_TEAM_NUMBER    0xABCE00u
+#define ADDR_REPLAY_DO_HEAD        0x8B41FCu
+
 /* 载入进度屏相位: 1/2/3 = 正在载入对局。 */
 #define ADDR_LOAD_PHASE         0xA9FAB0u
 
@@ -555,6 +582,7 @@
 /* ScenarioClass::UIName (char[0x20], 地图 [Basic] UIName)。多数遭遇战图不填,
  * 只在战役任务里用。Name 为空时可以当一个较弱的备选。只读。 */
 #define OFF_SCEN_UINAME        0x13BAu
+#define OFF_SCEN_UINAME_LOADED 0x13DAu  /* ScenarioClass::UINameLoaded: 已解析的显示名。 */
 
 /* ScenarioClass::RecalcLighting(R, G, B, tint) —— __fastcall: ecx=R, edx=G,
  * B 与 tint 走栈且由被调方自己回收 (ret 8)。它内部会重算所有格子的光照
@@ -792,6 +820,7 @@
 #define REG_OFF_EDI             0x08u
 #define REG_OFF_EBP             0x10u
 #define REG_OFF_ESP             0x14u     /* 钩点现场栈顶 (MsgText 读栈参实证) */
+#define REG_OFF_EBX             0x18u
 #define REG_OFF_EAX             0x24u
 #define REG_OFF_ECX             0x20u
 #define REG_OFF_EDX             0x1Cu

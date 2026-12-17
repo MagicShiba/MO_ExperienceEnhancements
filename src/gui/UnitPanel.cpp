@@ -17,6 +17,7 @@
 #include "IconSnap.h"
 #include "OrderUtil.h"
 #include "Observer.h"
+#include "Replay.h"
 #include "PauseView.h"
 #include "PcxImage.h"
 #include "SidebarSkin.h"
@@ -1276,6 +1277,7 @@ static int Up_IsEnemy(void* o)
  * 判据要扫出生点表, 而图标格每帧调很多次, 所以按帧缓存。 */
 static int Up_LocalSpectator(void)
 {
+    if (Replay_ObserverViewActive()) return 1;
     static unsigned s_f = 0xFFFFFFFFu;
     static int s_v = 0;
     unsigned f = *(unsigned*)(size_t)ADDR_FRAME;
@@ -1321,12 +1323,19 @@ static void Up_BuildList(void)
 {
     void** items = *(void***)(size_t)(ADDR_CUR_OBJECTS + OFF_VEC_ITEMS);
     int n = *(int*)(size_t)(ADDR_CUR_OBJECTS + OFF_VEC_COUNT);
-    int i;
+    void* observerTarget;
     s_ListN = 0;
+    // 回放观战只替换面板读取的选中项，录像自己的 CurrentObjects 由引擎维护。
+    if (Replay_ObserverViewActive())
+    {
+        observerTarget = Replay_ObserverTarget();
+        items = &observerTarget;
+        n = 1;
+    }
     if (!items || !IsPlausiblePtr(items)) return;
     if (n <= 0) return;
     if (n > UP_LIST_CAP) n = UP_LIST_CAP;
-    for (i = 0; i < n; i++)
+    for (int i = 0; i < n; i++)
     {
         void* o = items[i];
         void* t;
@@ -1656,7 +1665,7 @@ static void Up_FitGrid(int n)
 /* 是否需要重建 (选中集变化 / 弹药可能变化) */
 static unsigned Up_Sig(void)
 {
-    unsigned s = (unsigned)s_ListN * 2246822519u;
+    unsigned s = (unsigned)s_ListN * 2246822519u + Replay_ObserverViewActive();
     int i;
     for (i = 0; i < s_ListN; i++)
         s = s * 31u + (unsigned)(size_t)s_List[i].obj;
@@ -3570,6 +3579,26 @@ static void UP_NoteClick(int mx, int my, int left, int right)
     }
 }
 
+bool UP_ObserverClick(int x, int y, bool left, bool right)
+{
+    if (!s_Enable || !s_Vis || !Up_HitPanel(x, y)) return false;
+    if (Up_HitBtn(x, y) == UP_BTN_FOLD)
+    {
+        if (left) Up_ClickAt(x, y);
+        else if (right) Up_RightClickAt(x, y);
+    }
+    else if (left && !s_Collapsed)
+    {
+        const int cell = Up_HitCell(x, y);
+        if (cell >= 0 && s_Cell[cell].count == -2)
+        {
+            s_Page = (s_Page + 1) % s_Pages;
+            Up_Rebuild();
+        }
+    }
+    return true;
+}
+
 int UP_WheelIn(int mx, int my, int dir)
 {
     UP_EnsureInit();
@@ -3586,9 +3615,23 @@ int UP_WheelIn(int mx, int my, int dir)
     return 1;
 }
 
-void UP_Poll(void)
+static void Up_PollHover()
 {
     int mx = -1, my = -1;
+    if (!GtMouseGameXY(&mx, &my))
+    {
+        s_HoverCell = -1;
+        s_HoverBtn = -1;
+        s_Tip.ok = 0;
+        return;
+    }
+    s_HoverBtn = Up_HitBtn(mx, my);
+    s_HoverCell = (s_HoverBtn >= 0) ? -1 : Up_HitCell(mx, my);
+    Up_TipPoll(mx, my);
+}
+
+void UP_Poll(void)
+{
     UP_EnsureInit();
     /* 收藏槽先走一拍 (换图清空 / 成员剪枝 / 结算挂起的取消), 再取本帧点击;
      * 面板关掉时也要跑: 星星/箭头还在, 换图后不能让旧指针留着。 */
@@ -3604,6 +3647,13 @@ void UP_Poll(void)
     Up_Layout();
     Up_PrepareIcons();
     Up_DetPoll();
+    if (Replay_ObserverViewActive())
+    {
+        s_Pend = s_PendRb = 0;
+        Up_PickClear();
+        Up_PollHover();
+        return;
+    }
     /* 多选名单: 换了容器/换了版式就整组清掉 (载员指针会被引擎复用) */
     Up_PickPrune();
     /* 有 shift 名单时按 Z 就直接认下, 之后的地图点击都算名单的路径点。
@@ -3645,18 +3695,7 @@ void UP_Poll(void)
     /* 模式刚在本帧被点开/关掉时也走这里: 开的那一拍会立即更新可动单位数。 */
     Up_KeyMovePoll();
 
-    if (!GtMouseGameXY(&mx, &my))
-    {
-        s_HoverCell = -1;
-        s_HoverBtn = -1;
-        s_Tip.ok = 0;
-        return;
-    }
-    s_HoverBtn = Up_HitBtn(mx, my);
-    s_HoverCell = (s_HoverBtn >= 0) ? -1 : Up_HitCell(mx, my);
-    /* 提示框: 鼠标在面板上就出, 目标跟着鼠标下那一格走 (多选的一格 / 载员),
-     * 面板主体但没压到有单位的格子时回到单选的那个。 */
-    Up_TipPoll(mx, my);
+    Up_PollHover();
 }
 
 /* ---------------- 点击门 (Syringe 0x692361, 6B) ---------------- */
@@ -3668,6 +3707,7 @@ extern "C" __declspec(dllexport) unsigned __cdecl UP_ClickGate(void* regs)
     (void)regs;
     UP_EnsureInit();
     if (!s_Enable || !s_Vis) return 0;
+    if (Replay_ObserverViewActive()) return 0;
     /* 自己做的屏→格换算一律放行 (门只看真实鼠标位置, 会误截换算)。 */
     if (OU_ConvQuiet()) return 0;
     if (!GtMouseGameXY(&mx, &my)) return 0;
